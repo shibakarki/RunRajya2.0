@@ -1,7 +1,7 @@
 import React from 'react';
 
 export default function FieldHUD({ 
-  session, // Consumes the lifted session prop
+  session, 
   followPlayer, 
   setFollowPlayer, 
   startLockHold, 
@@ -16,7 +16,8 @@ export default function FieldHUD({
     endSession, 
     duration = 0, 
     distance = 0, 
-    calories = 0 
+    calories = 0,
+    sessionScore = 0 // Destructure the global session score variable
   } = session;
 
   const formatDuration = (seconds) => {
@@ -48,19 +49,27 @@ export default function FieldHUD({
   return (
     <div className="h-full w-full bg-zinc-950 border-t border-zinc-900 flex flex-col justify-between p-4 relative select-none">
       
-      {/* 1. Run Session Statistics Header */}
-      <div className="grid grid-cols-3 gap-2 bg-zinc-900/30 border border-zinc-900 rounded-xl p-3">
+      {/* 
+        1. Run Session Statistics Header:
+        Expanded to grid-cols-4 to cleanly support your real-time session points.
+      */}
+      <div className="grid grid-cols-4 gap-2 bg-zinc-900/30 border border-zinc-900 rounded-xl p-3">
         <div className="text-center">
           <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Distance</span>
-          <span className="text-lg font-bold font-mono text-zinc-100">{formatDistance(distance)}</span>
+          <span className="text-sm font-bold font-mono text-zinc-100">{formatDistance(distance)}</span>
         </div>
-        <div className="text-center border-x border-zinc-900">
+        <div className="text-center border-l border-zinc-900/60">
           <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Elapsed</span>
-          <span className="text-lg font-bold font-mono text-amber-500">{formatDuration(duration)}</span>
+          <span className="text-sm font-bold font-mono text-amber-500">{formatDuration(duration)}</span>
         </div>
-        <div className="text-center">
+        <div className="text-center border-l border-zinc-900/60">
           <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Calories</span>
-          <span className="text-lg font-bold font-mono text-zinc-100">{Math.round(calories)} kcal</span>
+          <span className="text-sm font-bold font-mono text-zinc-100">{Math.round(calories)} kcal</span>
+        </div>
+        {/* Active Session Score Card */}
+        <div className="text-center border-l border-zinc-900/60">
+          <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Score</span>
+          <span className="text-sm font-bold font-mono text-amber-500">{sessionScore} pts</span>
         </div>
       </div>
 

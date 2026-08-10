@@ -6,7 +6,7 @@ import AuthModal from '../components/AuthModal';
 import PocketLockOverlay from '../components/PocketLockOverlay';
 import DynamicIslandNav from '../components/DynamicIslandNav';
 import { usePocketLock } from '../hooks/usePocketLock';
-import { useRunSession } from '../hooks/useRunSession';
+import { useRunSession } from '../hooks/useRunSession'; 
 import { useDailyGoal } from '../hooks/useDailyGoal';
 import { useGPS } from '../hooks/useGPS'; 
 import { useCompass } from '../hooks/useCompass'; 
@@ -45,9 +45,8 @@ export default function MapPage() {
 
   const { isLocked, lockScreen, unlockScreen } = usePocketLock();
   
-  // Single, unified run session state instance at parent level
   const session = useRunSession(); 
-  const { duration, distance, calories, sessionActive, sessionId, addTrackedDistance, addCapturePoints } = session;
+  const { duration, distance, calories, sessionActive, sessionId, sessionScore, addTrackedDistance, addCapturePoints } = session;
 
   // Compute daily goal metrics dynamically using custom target
   const { progressPct, currentValueKm, targetValueKm } = useDailyGoal(distance, dailyTargetM);
@@ -92,7 +91,7 @@ export default function MapPage() {
             if (result) {
               if (result.status === 'captured') {
                 const pointsEarned = result.isContested ? 25 : 10;
-                addCapturePoints(pointsEarned); // Increments points in active run session
+                addCapturePoints(pointsEarned); 
                 setConquestNotice(null);
               } else if (result.status === 'contested') {
                 setConquestNotice(result.remainingMeters);
@@ -126,6 +125,7 @@ export default function MapPage() {
   // Compass Magnetometer Sensor
   const { heading, requestPermission: requestCompassPermission } = useCompass();
 
+  // Hold-to-Lock progress state
   const [holdProgress, setHoldProgress] = useState(0);
   const holdIntervalRef = useRef(null);
 
@@ -237,6 +237,7 @@ export default function MapPage() {
               )}
             </div>
             
+            {/* Live Database Diagnostics Row */}
             <div className="flex justify-between items-center text-xs">
               <span className="text-zinc-500">Local Sectors Loaded:</span>
               <span className="text-zinc-300 font-mono font-bold">
@@ -252,6 +253,7 @@ export default function MapPage() {
         </div>
 
         <div className="border-t border-zinc-900 p-4 bg-zinc-950">
+          {/* Forward the parent session instance to FieldHUD */}
           <FieldHUD 
             session={session} 
             followPlayer={followPlayer} 
@@ -265,7 +267,7 @@ export default function MapPage() {
         </div>
       </div>
 
-      {/* 2. Map Canvas */}
+      {/* 2. Map Canvas (Takes 65% of mobile viewport, or 100% of desktop viewport) */}
       <div className="flex-1 h-[65%] md:h-full relative w-full">
         <MapCanvas 
           position={position} 
@@ -277,6 +279,7 @@ export default function MapPage() {
           currentUserFactionId={stats?.factionId}
         />
 
+        {/* Tactical Conquest Challenge Overlay */}
         {conquestNotice !== null && (
           <div className="absolute top-24 left-1/2 -translate-x-1/2 z-[1000] px-4 py-2 border border-red-500/30 bg-red-950/80 backdrop-blur-sm rounded-xl text-center shadow-lg pointer-events-none flex flex-col items-center gap-1">
             <span className="text-[10px] font-mono font-bold text-red-400 uppercase tracking-widest animate-pulse">Contested Sector Detected!</span>
@@ -300,7 +303,7 @@ export default function MapPage() {
         )}
       </div>
 
-      {/* 3. Mobile Navigation Bottom Control Sheet */}
+      {/* 3. Mobile Navigation Bottom Control Sheet (Takes 35% of mobile viewport) */}
       <div className="h-[35%] w-full md:hidden bg-zinc-950 z-20 shadow-2xl">
         <FieldHUD 
           session={session} 
@@ -314,11 +317,12 @@ export default function MapPage() {
         />
       </div>
 
-      {/* 4. Root Level Pocket Lock Overlay */}
+      {/* 4. Root Level Pocket Lock Overlay (Mounts cleanly above everything) */}
       {isLocked && (
         <PocketLockOverlay 
           duration={duration} 
           distance={distance} 
+          score={sessionScore} // Pass sessionScore dynamically
           unlockScreen={unlockScreen} 
         />
       )}

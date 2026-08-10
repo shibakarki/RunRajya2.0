@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 
-export default function PocketLockOverlay({ duration = 0, distance = 0, unlockScreen }) {
+export default function PocketLockOverlay({ duration = 0, distance = 0, score = 0, unlockScreen }) {
   const [slideX, setSlideX] = useState(0);
   const [isSliding, setIsSliding] = useState(false);
   const sliderTrackRef = useRef(null);
@@ -69,15 +69,22 @@ export default function PocketLockOverlay({ duration = 0, distance = 0, unlockSc
         <p className="text-xs text-zinc-600 mt-1">Screen inputs are securely blocked</p>
       </div>
 
-      {/* Stats Display */}
-      <div className="grid grid-cols-2 gap-4 text-center my-auto">
+      {/* 
+        Stats Display:
+        Expanded to grid-cols-3 to cleanly display Distance, Time, and Score together [6].
+      */}
+      <div className="grid grid-cols-3 gap-2 text-center my-auto">
         <div>
           <span className="block text-[10px] font-mono tracking-wider text-zinc-500 uppercase">Distance</span>
-          <span className="text-3xl font-black font-mono text-white">{formatDistance(distance)}</span>
+          <span className="text-2xl font-black font-mono text-white">{formatDistance(distance)}</span>
+        </div>
+        <div className="border-x border-zinc-900/60">
+          <span className="block text-[10px] font-mono tracking-wider text-zinc-500 uppercase">Time</span>
+          <span className="text-2xl font-black font-mono text-white">{formatDuration(duration)}</span>
         </div>
         <div>
-          <span className="block text-[10px] font-mono tracking-wider text-zinc-500 uppercase">Time</span>
-          <span className="text-3xl font-black font-mono text-amber-500">{formatDuration(duration)}</span>
+          <span className="block text-[10px] font-mono tracking-wider text-zinc-500 uppercase">Score</span>
+          <span className="text-2xl font-black font-mono text-amber-500">{score} XP</span>
         </div>
       </div>
 
