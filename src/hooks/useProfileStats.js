@@ -8,9 +8,10 @@ export function useProfileStats(userId) {
     dailyTargetM: 5000, 
     totalDistanceM: 0,
     totalCaloriesKcal: 0,
-    totalDurationS: 0, // Added total duration state
+    totalDurationS: 0,
     zonesOwnedCount: 0,
-    runsCompletedCount: 0
+    runsCompletedCount: 0,
+    score: 0 // Added score metric
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -26,16 +27,16 @@ export function useProfileStats(userId) {
       setError(null);
 
       try {
-        // 1. Fetch user bio details
+        // 1. Fetch user bio details (incorporates score column)
         const { data: profile, error: profileErr } = await supabase
           .from('profiles')
-          .select('name, faction_id, daily_target_m') 
+          .select('name, faction_id, daily_target_m, score') 
           .eq('id', userId)
           .maybeSingle();
 
         if (profileErr) throw profileErr;
 
-        // 2. Fetch history records (using distance_m and duration_s)
+        // 2. Fetch history records
         const { data: sessions, error: sessionsErr } = await supabase
           .from('sessions')
           .select('distance_m, calories, duration_s')
@@ -53,7 +54,7 @@ export function useProfileStats(userId) {
 
         const distanceSum = (sessions || []).reduce((acc, s) => acc + (Number(s.distance_m) || 0), 0);
         const caloriesSum = (sessions || []).reduce((acc, s) => acc + (Number(s.calories) || 0), 0);
-        const durationSum = (sessions || []).reduce((acc, s) => acc + (Number(s.duration_s) || 0), 0); // Sum seconds
+        const durationSum = (sessions || []).reduce((acc, s) => acc + (Number(s.duration_s) || 0), 0);
 
         if (!profile) {
           setStats({
@@ -64,7 +65,8 @@ export function useProfileStats(userId) {
             totalCaloriesKcal: caloriesSum,
             totalDurationS: durationSum,
             zonesOwnedCount: count || 0,
-            runsCompletedCount: sessions?.length || 0
+            runsCompletedCount: sessions?.length || 0,
+            score: 0
           });
         } else {
           setStats({
@@ -73,9 +75,10 @@ export function useProfileStats(userId) {
             dailyTargetM: profile.daily_target_m || 5000, 
             totalDistanceM: distanceSum,
             totalCaloriesKcal: caloriesSum,
-            totalDurationS: durationSum, // Hydrated duration statistics
+            totalDurationS: durationSum,
             zonesOwnedCount: count || 0,
-            runsCompletedCount: sessions?.length || 0
+            runsCompletedCount: sessions?.length || 0,
+            score: profile.score || 0 // Hydrated score stats
           });
         }
       } catch (err) {

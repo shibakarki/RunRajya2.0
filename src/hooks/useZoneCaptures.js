@@ -101,14 +101,11 @@ export function useZoneCaptures() {
       }
     }
 
-    if (matchedZone && !ownedZones[matchedZone.id]) {
-      // CONQUEST CHALLENGE RULE:
-      // If the sector is currently owned by someone else, we trigger a 150m challenge check.
+    if (matchedZone) {
       const isContested = matchedZone.owner_id !== null && matchedZone.owner_id !== currentUserId;
       const challengeTargetM = 150;
 
       if (isContested && activeSessionDistanceM < challengeTargetM) {
-        // Return a contested status indicating remaining meters needed to conquer
         return { 
           status: 'contested', 
           zoneId: matchedZone.id, 
@@ -116,82 +113,90 @@ export function useZoneCaptures() {
         };
       }
 
-      const nowISO = new Date().toISOString();
-      let synced = false;
+      if (!ownedZones[matchedZone.id]) {
+        const nowISO = new Date().toISOString();
+        let synced = false;
 
-      // 1. Paint territory green in the local UI immediately
-      setOwnedZones((prev) => ({
-        ...prev,
-        [matchedZone.id]: {
-          capturedAt: nowISO,
-          synced: false
-        }
-      }));
-
-      // 2. If online, save instantly to Supabase
-      if (navigator.onLine) {
-        try {
-          const { data: { session } } = await supabase.auth.getSession();
-          const rawFaction = session?.user?.user_metadata?.faction_id;
-          const factionId = FACTION_MAP[rawFaction] || Number(rawFaction) || 1;
-
-          // A. Update the zone details instantly
-          const { error: claimErr } = await supabase
-            .from('zones')
-            .update({
-              owner_id: currentUserId,
-              captured_at: nowISO,
-              faction_id: factionId
-            })
-            .eq('id', matchedZone.id);
-
-          if (!claimErr) {
-            // B. Log the audit trail record instantly
-            const { error: auditErr } = await supabase
-              .from('captures')
-              .insert({
-                session_id: sessionId,
-                zone_id: matchedZone.id,
-                captured_at: nowISO
-              });
-
-            if (!auditErr) {
-              synced = true;
-              
-              setOwnedZones((prev) => ({
-                ...prev,
-                [matchedZone.id]: {
-                  capturedAt: nowISO,
-                  synced: true
-                }
-              }));
-            }
-          } else {
-            console.error('Database write error during capture claim:', claimErr.message);
+        // 1. Paint territory green in the local UI immediately
+        setOwnedZones((prev) => ({
+          ...prev,
+          [matchedZone.id]: {
+            capturedAt: nowISO,
+            synced: false
           }
-        } catch (e) {
-          console.warn('Instant database write failed. Falling back to offline queue:', e);
+        }));
+
+        // 2. If online, save instantly to Supabase
+        if (navigator.onLine) {
+          try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const rawFaction = session?.user?.user_metadata?.faction_id;
+            const factionId = FACTION_MAP[rawFaction] || Number(rawFaction) || 1;
+
+            // A. Update the zone details instantly
+            const { error: claimErr } = await supabase
+              .from('zones')
+              .update({
+                owner_id: currentUserId,
+                captured_at: nowISO,
+                faction_id: factionId
+              })
+              .eq('id', matchedZone.id);
+
+            if (!claimErr) {
+              // B. Log the audit trail record instantly
+              const { error: auditErr } = await supabase
+                .from('captures')
+                .insert({
+                  session_id: sessionId,
+                  zone_id: matchedZone.id,
+                  captured_at: nowISO
+                });
+
+              if (!auditErr) {
+                // C. INLINE SCORE INCREMENT TRIGGER:
+                // Standard zone capture: +10 points | Contested capture takeover: +25 points
+                const pointsEarned = isContested ? 25 : 10;
+                const { error: scoreErr } = await supabase.rpc('increment_user_score', {
+                  target_user_id: currentUserId,
+                  points_to_add: pointsEarned
+                });
+
+                if (!scoreErr) {
+                  synced = true;
+                }
+              }
+            } else {
+              console.error('Database write error during capture claim:', claimErr.message);
+            }
+          } catch (e) {
+            console.warn('Instant database write failed. Falling back to offline queue:', e);
+          }
         }
-      }
 
-      // 3. Queue capture state in local IndexedDB (RunRajyaOfflineDB v2)
-      try {
-        const db = await openDB();
-        const tx = db.transaction('captures', 'readwrite');
-        const store = tx.objectStore('captures');
-        
-        store.put({
-          zone_id: matchedZone.id,
-          session_id: sessionId,
-          captured_at: nowISO,
-          owner_id: currentUserId,
-          synced: synced 
-        });
-      } catch (err) {
-        console.error('Failed to update local IndexedDB cache:', err);
-      }
+        // 3. Queue capture state in local IndexedDB
+        try {
+          const db = await openDB();
+          const tx = db.transaction('captures', 'readwrite');
+          const store = tx.objectStore('captures');
+          
+          store.put({
+            zone_id: matchedZone.id,
+            session_id: sessionId,
+            captured_at: nowISO,
+            owner_id: currentUserId,
+            synced: synced 
+          });
+        } catch (err) {
+          console.error('Failed to update local IndexedDB cache:', err);
+        }
 
-      return { status: 'captured', zoneId: matchedZone.id };
+        return { 
+          status: 'captured', 
+          zoneId: matchedZone.id, 
+          isContested: isContested 
+        };
+      }
     }
     return null;
   }, [ownedZones]);

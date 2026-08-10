@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useCalorieCounter } from './useCalorieCounter';
-import { openDB } from '../lib/offlineDb'; // Imported central database helper
-import { supabase } from '../lib/supabase'; // Imported to initialize active session rows
+import { openDB } from '../lib/offlineDb'; 
+import { supabase } from '../lib/supabase'; 
 
 function generateUUID() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -16,10 +16,17 @@ export function useRunSession() {
   const [sessionId, setSessionId] = useState(null);
   const [duration, setDuration] = useState(0);
   const [distance, setDistance] = useState(0);
+  
+  // Scoring points tracking variables
+  const [capturePoints, setCapturePoints] = useState(0);
 
   const trackerIntervalRef = useRef(null);
 
   const { calories } = useCalorieCounter(distance, duration);
+
+  // Real-time score compilation: capturePoints + (1 point per 100 meters run)
+  const distancePoints = Math.floor(distance / 100);
+  const sessionScore = capturePoints + distancePoints;
 
   // Hot recovery on mount
   useEffect(() => {
@@ -30,6 +37,7 @@ export function useRunSession() {
         setSessionId(parsed.id);
         setDistance(parsed.distance);
         setDuration(parsed.duration);
+        setCapturePoints(parsed.capturePoints || 0);
         setSessionActive(true);
       } catch (e) {
         console.warn('Could not restore session state:', e);
@@ -43,12 +51,13 @@ export function useRunSession() {
       localStorage.setItem('run_session_hot_recovery', JSON.stringify({
         id: sessionId,
         distance,
-        duration
+        duration,
+        capturePoints
       }));
     } else {
       localStorage.removeItem('run_session_hot_recovery');
     }
-  }, [sessionActive, sessionId, distance, duration]);
+  }, [sessionActive, sessionId, distance, duration, capturePoints]);
 
   // Handle active session duration timer tick
   useEffect(() => {
@@ -72,11 +81,10 @@ export function useRunSession() {
     setSessionId(nextUUID);
     setDuration(0);
     setDistance(0);
+    setCapturePoints(0);
     setSessionActive(true);
 
-    // SECURITY SYNC:
-    // Instantly write a skeleton active session row to Supabase on start [6].
-    // This satisfies the captures table foreign key checks during your active run [6].
+    // Instantly write active session skeleton with 0 metrics to satisfy foreign keys
     if (navigator.onLine) {
       try {
         const { data: { session: authSession } } = await supabase.auth.getSession();
@@ -91,7 +99,8 @@ export function useRunSession() {
               status: 'active',
               distance_m: 0,
               calories: 0,
-              duration_s: 0
+              duration_s: 0,
+              score: 0 // Initialize score
             });
         }
       } catch (err) {
@@ -105,7 +114,7 @@ export function useRunSession() {
     
     // Save final stats record to IndexedDB sync queue
     try {
-      openDB().then((db) => { // Access database safely
+      openDB().then((db) => { 
         const tx = db.transaction('traces', 'readwrite');
         const store = tx.objectStore('traces');
         
@@ -116,6 +125,7 @@ export function useRunSession() {
           duration_s: duration,
           timestamp: new Date().toISOString(),
           status: 'ended',
+          score: sessionScore, // Queues final calculated run session score
           synced: false
         });
       });
@@ -123,14 +133,34 @@ export function useRunSession() {
       console.error('Could not queue session tracing stats:', e);
     }
 
+    // Award distance-based running points directly to user's profiles score in database
+    if (navigator.onLine && distancePoints > 0) {
+      supabase.auth.getSession().then(({ data: { session: authSession } }) => {
+        const userId = authSession?.user?.id;
+        if (userId) {
+          supabase.rpc('increment_user_score', {
+            target_user_id: userId,
+            points_to_add: distancePoints
+          });
+        }
+      });
+    }
+
     setSessionId(null);
     setDuration(0); 
     setDistance(0); 
+    setCapturePoints(0);
   };
 
   const addTrackedDistance = (meters) => {
     if (sessionActive) {
       setDistance((prev) => prev + meters);
+    }
+  };
+
+  const addCapturePoints = (points) => {
+    if (sessionActive) {
+      setCapturePoints((prev) => prev + points);
     }
   };
 
@@ -140,8 +170,10 @@ export function useRunSession() {
     duration,
     distance,
     calories,
+    sessionScore, // Exposes combined session score
     startSession,
     endSession,
-    addTrackedDistance
+    addTrackedDistance,
+    addCapturePoints // Exposes trigger to increment points
   };
 }

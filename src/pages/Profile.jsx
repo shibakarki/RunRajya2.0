@@ -17,11 +17,11 @@ export default function Profile() {
   const auth = useAuth();
   const user = auth.session?.user;
   
-  // Profile Stats Hook
+  // Profile Stats Hook (now returns score)
   const { stats, loading: statsLoading, error: statsErr } = useProfileStats(user?.id);
   
   // Leaderboards Hooks (Local and Global)
-  const [activeTab, setActiveTab] = useState('local'); // 'local' | 'global'
+  const [activeTab, setActiveTab] = useState('local'); 
   const { rankings: localRankings, loading: localLoading, error: localErr } = useLeaderboard('rupandehi');
   const { isGlobalComingSoon } = useLeaderboard('global');
 
@@ -54,6 +54,13 @@ export default function Profile() {
     }
   }, [stats, isEditing, user]);
 
+  const formatTotalTime = (seconds) => {
+    if (!seconds || seconds <= 0) return '0 m';
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+  };
+
   const handleAuthTrigger = () => {
     const openFn = auth.openModal || auth.setModalOpen || auth.toggleModal || auth.requireAuth;
     if (typeof openFn === 'function') {
@@ -67,7 +74,7 @@ export default function Profile() {
   if (!user) {
     return (
       <div className="w-full h-full min-h-screen bg-zinc-950 text-white flex flex-col items-center justify-center p-6 select-none relative">
-        <div className="max-w-md w-full text-center border border-zinc-900 bg-zinc-950 p-8 rounded-2xl flex flex-col items-center gap-4">
+        <div className="max-w-md w-full text-center border border-zinc-900 bg-zinc-900/20 p-8 rounded-2xl flex flex-col items-center gap-4">
           <div className="p-3 bg-amber-950/30 border border-amber-900/50 text-amber-500 rounded-full animate-pulse">
             <svg className="w-8 h-8" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
@@ -124,16 +131,8 @@ export default function Profile() {
     }
   };
 
-  const formatTotalTime = (seconds) => {
-    if (!seconds || seconds <= 0) return '0 m';
-    const hrs = Math.floor(seconds / 3600);
-    const mins = Math.floor((seconds % 3600) / 60);
-    return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-  };
-
   return (
-    /* pt-20 applied globally to create spacing on both mobile and desktop initial loads */
-    <div className="w-full min-h-screen bg-zinc-950 text-white p-4 md:p-8 lg:p-12 flex justify-center relative overflow-y-auto pt-20">
+    <div className="w-full min-h-screen bg-zinc-950 text-white p-4 md:p-8 lg:p-12 flex justify-center relative overflow-y-auto md:pt-20">
       <div className="w-full max-w-5xl flex flex-col gap-6">
         
         {/* Profile Card Header */}
@@ -277,9 +276,17 @@ export default function Profile() {
 
         {/* Responsive Performance Metrics Strip */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 select-none">
+          {/* 
+            First Card:
+            Displays dynamic, total accumulated database points (Exploration XP) [6].
+          */}
+          <div className="border border-zinc-900 bg-zinc-900/10 rounded-2xl p-4 text-center">
+            <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Exploration Score</span>
+            <span className="block text-2xl font-black font-mono mt-1 text-amber-500">{stats.score || 0} XP</span>
+          </div>
           <div className="border border-zinc-900 bg-zinc-900/10 rounded-2xl p-4 text-center">
             <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Active Target</span>
-            <span className="block text-2xl font-black font-mono mt-1 text-amber-500">{(stats.dailyTargetM / 1000).toFixed(1)} km</span>
+            <span className="block text-2xl font-black font-mono mt-1 text-zinc-100">{(stats.dailyTargetM / 1000).toFixed(1)} km</span>
           </div>
           <div className="border border-zinc-900 bg-zinc-900/10 rounded-2xl p-4 text-center">
             <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Captured Zones</span>
@@ -289,12 +296,8 @@ export default function Profile() {
             <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Total Distance</span>
             <span className="block text-2xl font-black font-mono mt-1 text-zinc-100">{(stats.totalDistanceM / 1000).toFixed(2)} km</span>
           </div>
-          <div className="border border-zinc-900 bg-zinc-900/10 rounded-2xl p-4 text-center">
-            <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Energy Burned</span>
-            <span className="block text-2xl font-black font-mono mt-1 text-zinc-100">{Math.round(stats.totalCaloriesKcal)} kcal</span>
-          </div>
-          <div className="border border-zinc-900 bg-zinc-900/10 rounded-2xl p-4 text-center">
-            <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Active Time</span>
+          <div className="border border-zinc-900 bg-zinc-900/10 rounded-2xl p-4 text-center col-span-2 md:col-span-1">
+            <span className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest text-zinc-100">Active Time</span>
             <span className="block text-2xl font-black font-mono mt-1 text-zinc-100">{formatTotalTime(stats.totalDurationS)}</span>
           </div>
         </div>
@@ -343,7 +346,7 @@ export default function Profile() {
                         <th className="py-2 px-3 uppercase tracking-wider font-semibold">Rank</th>
                         <th className="py-2 px-3 uppercase tracking-wider font-semibold">Explorer</th>
                         <th className="py-2 px-3 uppercase tracking-wider font-semibold">Faction</th>
-                        <th className="py-2 px-3 uppercase tracking-wider font-semibold text-right">Distance</th>
+                        <th className="py-2 px-3 uppercase tracking-wider font-semibold text-right">Exploration XP</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -361,7 +364,7 @@ export default function Profile() {
                             <td className="py-3 px-3">#{index + 1}</td>
                             <td className="py-3 px-3">{rank.username} {isSelf && '(You)'}</td>
                             <td className={`py-3 px-3 ${rankFaction.text}`}>{rankFaction.name}</td>
-                            <td className="py-3 px-3 text-right">{rank.distanceKm.toFixed(2)} km</td>
+                            <td className="py-3 px-3 text-right">{rank.score} XP</td>
                           </tr>
                         );
                       })}

@@ -21,7 +21,7 @@ export function useOfflineSync() {
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user; // Declared explicitly to prevent reference errors
+      const user = session?.user; 
       const userId = user?.id;
 
       if (!userId) {
@@ -54,11 +54,21 @@ export function useOfflineSync() {
             calories: trace.calories_kcal,
             started_at: trace.timestamp, 
             status: trace.status,
-            duration_s: trace.duration_s 
+            duration_s: trace.duration_s,
+            score: trace.score // Syncs final session score (includes distance points)
           });
 
         if (!sessionErr) {
           succeededTraceIds.push(trace.id);
+
+          // Award accumulated distance-based run points (1 point per 100m) to user's profile on sync
+          const distancePoints = Math.floor(trace.distance_m / 100);
+          if (distancePoints > 0) {
+            await supabase.rpc('increment_user_score', {
+              target_user_id: userId,
+              points_to_add: distancePoints
+            });
+          }
         } else {
           console.error('Failed to sync session trace:', sessionErr.message);
         }
@@ -86,10 +96,9 @@ export function useOfflineSync() {
 
       const succeededCapIds = [];
       for (const cap of unsyncedCaps) {
-        // Fetch current zone state on server
         const { data: serverZone, error: zoneErr } = await supabase
           .from('zones')
-          .select('captured_at')
+          .select('owner_id, captured_at')
           .eq('id', cap.zone_id)
           .maybeSingle();
 
@@ -97,11 +106,8 @@ export function useOfflineSync() {
           const serverCapturedAt = serverZone?.captured_at ? new Date(serverZone.captured_at).getTime() : 0;
           const localCapturedAt = new Date(cap.captured_at).getTime();
 
-          // CORRECTED CONFLICT RESOLUTION RULE:
-          // Sync if local capture is newer (greater) than the current server state,
-          // allowing takeovers and conquests to overwrite older claims [7].
           if (!serverZone?.captured_at || localCapturedAt > serverCapturedAt) {
-            const rawFaction = user?.user_metadata?.faction_id; // Resolved from local user variable safely
+            const rawFaction = user?.user_metadata?.faction_id; 
             const factionId = FACTION_MAP[rawFaction] || Number(rawFaction) || 1;
 
             const { error: claimErr } = await supabase
@@ -124,6 +130,14 @@ export function useOfflineSync() {
               
               if (!auditErr) {
                 succeededCapIds.push(cap.zone_id);
+
+                // Award capture points on offline synchronization
+                const isContested = serverZone?.owner_id !== null && serverZone?.owner_id !== cap.owner_id;
+                const pointsEarned = isContested ? 25 : 10;
+                await supabase.rpc('increment_user_score', {
+                  target_user_id: cap.owner_id,
+                  points_to_add: pointsEarned
+                });
               } else {
                 console.error('Failed to log capture audit:', auditErr.message);
               }
@@ -131,7 +145,6 @@ export function useOfflineSync() {
               console.error('Failed to update zone claim in database:', claimErr.message);
             }
           } else {
-            // Local claim is older than the current server claim, discard to clean queue
             succeededCapIds.push(cap.zone_id);
           }
         }
@@ -161,7 +174,6 @@ export function useOfflineSync() {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Run safe initial check
     if (isOnline) {
       performSync();
     }

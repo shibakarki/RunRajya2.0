@@ -32,9 +32,7 @@ function getDistanceMeters(lat1, lon1, lat2, lon2) {
 }
 
 export default function MapPage() {
-  // Default tracking follow state set to false (Follow Off)
   const [followPlayer, setFollowPlayer] = useState(false);
-  
   const auth = useAuth();
   const user = auth?.session?.user;
 
@@ -49,14 +47,14 @@ export default function MapPage() {
   
   // Single, unified run session state instance at parent level
   const session = useRunSession(); 
-  const { duration, distance, calories, sessionActive, sessionId, addTrackedDistance } = session;
+  const { duration, distance, calories, sessionActive, sessionId, addTrackedDistance, addCapturePoints } = session;
 
   // Compute daily goal metrics dynamically using custom target
   const { progressPct, currentValueKm, targetValueKm } = useDailyGoal(distance, dailyTargetM);
 
   const lastPositionRef = useRef(null);
+  const gridRef = useRef([]);
 
-  // Local state tracks conquest challenge indicators on screen
   const [conquestNotice, setConquestNotice] = useState(null);
 
   // 1. Geolocation Sensor (Clean, parameterless stream)
@@ -65,9 +63,15 @@ export default function MapPage() {
   // 2. Fetch adjacent zones in real-time from Supabase based on player's active position
   const { grid: loadedGrid, loading: gridLoading } = useZonesGrid(position);
 
+  // Keep the mutable Grid Reference synchronized on every data load
+  useEffect(() => {
+    if (loadedGrid) {
+      gridRef.current = loadedGrid;
+    }
+  }, [loadedGrid]);
+
   // 3. UNIFIED POSITION EFFECT:
   // Listens to real-time position updates, accumulates distance, and evaluates capturing.
-  // Bound directly to the active state variable loadedGrid to trigger evaluations on load [3].
   useEffect(() => {
     if (position) {
       if (sessionActive) {
@@ -82,39 +86,46 @@ export default function MapPage() {
           addTrackedDistance(metersMoved);
         }
 
-        // B. Evaluate territory capture instantly
-        if (loadedGrid && loadedGrid.length > 0 && user?.id) {
-          evaluateCapture(position, loadedGrid, sessionId, user.id, distance).then((result) => {
-            if (result && result.status === 'contested') {
-              setConquestNotice(result.remainingMeters);
-            } else {
-              setConquestNotice(null);
+        // B. Evaluate territory capture instantly (awards points based on conquest outcome)
+        if (gridRef.current && gridRef.current.length > 0 && user?.id) {
+          evaluateCapture(position, gridRef.current, sessionId, user.id, distance).then((result) => {
+            if (result) {
+              if (result.status === 'captured') {
+                const pointsEarned = result.isContested ? 25 : 10;
+                addCapturePoints(pointsEarned); // Increments points in active run session
+                setConquestNotice(null);
+              } else if (result.status === 'contested') {
+                setConquestNotice(result.remainingMeters);
+              }
             }
           });
         }
       }
       lastPositionRef.current = position;
     }
-  }, [position, sessionActive, loadedGrid, sessionId, user?.id, addTrackedDistance, evaluateCapture, distance]);
+  }, [position, sessionActive, sessionId, user?.id, addTrackedDistance, evaluateCapture, distance, addCapturePoints]);
 
   // REACTIVE INSTANT CAPTURE
   useEffect(() => {
-    if (sessionActive && position && loadedGrid && loadedGrid.length > 0 && user?.id) {
+    if (sessionActive && position && gridRef.current && gridRef.current.length > 0 && user?.id) {
       console.log('Session activated. Executing initial zone capture check...');
-      evaluateCapture(position, loadedGrid, sessionId, user.id, distance).then((result) => {
-        if (result && result.status === 'contested') {
-          setConquestNotice(result.remainingMeters);
-        } else {
-          setConquestNotice(null);
+      evaluateCapture(position, gridRef.current, sessionId, user.id, distance).then((result) => {
+        if (result) {
+          if (result.status === 'captured') {
+            const pointsEarned = result.isContested ? 25 : 10;
+            addCapturePoints(pointsEarned);
+            setConquestNotice(null);
+          } else if (result.status === 'contested') {
+            setConquestNotice(result.remainingMeters);
+          }
         }
       });
     }
-  }, [sessionActive, position, loadedGrid, sessionId, user?.id, evaluateCapture, distance]);
+  }, [sessionActive, position, sessionId, user?.id, evaluateCapture, distance, addCapturePoints]);
 
   // Compass Magnetometer Sensor
   const { heading, requestPermission: requestCompassPermission } = useCompass();
 
-  // Hold-to-Lock progress state
   const [holdProgress, setHoldProgress] = useState(0);
   const holdIntervalRef = useRef(null);
 
@@ -161,7 +172,7 @@ export default function MapPage() {
     setHoldProgress(0);
   };
 
-  // SECURITY GATE: Prevent page rendering and restrict mobile access if unauthenticated
+  // SECURITY GATE
   if (!user) {
     return (
       <div className="w-full h-full min-h-screen bg-zinc-950 text-white flex flex-col items-center justify-center p-6 select-none relative">
@@ -226,7 +237,6 @@ export default function MapPage() {
               )}
             </div>
             
-            {/* Live Database Diagnostics Row */}
             <div className="flex justify-between items-center text-xs">
               <span className="text-zinc-500">Local Sectors Loaded:</span>
               <span className="text-zinc-300 font-mono font-bold">
@@ -255,7 +265,7 @@ export default function MapPage() {
         </div>
       </div>
 
-      {/* 2. Map Canvas (Takes 65% of mobile viewport, or 100% of desktop viewport) */}
+      {/* 2. Map Canvas */}
       <div className="flex-1 h-[65%] md:h-full relative w-full">
         <MapCanvas 
           position={position} 
@@ -267,7 +277,6 @@ export default function MapPage() {
           currentUserFactionId={stats?.factionId}
         />
 
-        {/* Tactical Conquest Challenge Overlay */}
         {conquestNotice !== null && (
           <div className="absolute top-24 left-1/2 -translate-x-1/2 z-[1000] px-4 py-2 border border-red-500/30 bg-red-950/80 backdrop-blur-sm rounded-xl text-center shadow-lg pointer-events-none flex flex-col items-center gap-1">
             <span className="text-[10px] font-mono font-bold text-red-400 uppercase tracking-widest animate-pulse">Contested Sector Detected!</span>
@@ -291,7 +300,7 @@ export default function MapPage() {
         )}
       </div>
 
-      {/* 3. Mobile Navigation Bottom Control Sheet (Takes 35% of mobile viewport) */}
+      {/* 3. Mobile Navigation Bottom Control Sheet */}
       <div className="h-[35%] w-full md:hidden bg-zinc-950 z-20 shadow-2xl">
         <FieldHUD 
           session={session} 
@@ -305,7 +314,7 @@ export default function MapPage() {
         />
       </div>
 
-      {/* 4. Root Level Pocket Lock Overlay (Mounts cleanly above everything) */}
+      {/* 4. Root Level Pocket Lock Overlay */}
       {isLocked && (
         <PocketLockOverlay 
           duration={duration} 

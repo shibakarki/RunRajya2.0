@@ -14,30 +14,22 @@ export function useLeaderboard(scope = 'rupandehi') {
       // Local District Rankings (Rupandehi)
       if (scope === 'rupandehi') {
         try {
+          // Fetch profiles natively ordered by score descending (database-driven leaderboard)
           const { data, error: queryError } = await supabase
             .from('profiles')
-            .select(`
-              id,
-              name,
-              faction_id,
-              sessions ( distance_m ) -- Corrected column name
-            `);
+            .select('id, name, faction_id, score')
+            .order('score', { ascending: false });
 
           if (queryError) throw queryError;
 
-          // Aggregate distances client-side for general leaderboard sorting
-          const calculatedRanks = data.map((profile) => {
-            const totalMeters = (profile.sessions || []).reduce(
-              (acc, s) => acc + (s.distance_m || 0), // Corrected column name
-              0
-            );
+          const calculatedRanks = (data || []).map((profile) => {
             return {
               userId: profile.id,
               username: profile.name || 'Explorer',
               factionId: profile.faction_id,
-              distanceKm: parseFloat((totalMeters / 1000).toFixed(2))
+              score: profile.score || 0 // Retrieve score directly
             };
-          }).sort((a, b) => b.distanceKm - a.distanceKm);
+          });
 
           setRankings(calculatedRanks);
         } catch (err) {
